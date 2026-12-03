@@ -310,8 +310,11 @@ r = await req(S2.token, 'POST', '/api/auth/change-password', { currentPassword: 
 ok('password: wrong current rejected', r.status === 400)
 r = await req(S2.token, 'POST', '/api/auth/change-password', { currentPassword: 'Student@123', newPassword: 'NewPass@1234' })
 const relog = await login('gpadnilwala@students.altusvera.lk', 'NewPass@1234')
-await req(relog?.token, 'POST', '/api/auth/change-password', { currentPassword: 'NewPass@1234', newPassword: 'Student@123' })
-ok('password: change + login with new + revert', r.status === 200 && relog?.token)
+const oldTokenAfterChange = await req(S2.token, 'GET', '/api/v1/bootstrap')
+ok('password: change signs out old sessions', oldTokenAfterChange.status === 401)
+const reverted = await req(relog?.token, 'POST', '/api/auth/change-password', { currentPassword: 'NewPass@1234', newPassword: 'Student@123' })
+ok('password: change + login with new + revert', r.status === 200 && relog?.token && reverted.status === 200)
+S2.token = reverted.data?.token // the change returns a fresh token for the current session
 
 // ── Registrar ──
 r = await req(L.token, 'POST', '/api/v1/registrar/blocks', { studentIds: [S.userId], courseId: null, reason: 'x' })

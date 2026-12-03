@@ -1,5 +1,6 @@
 @echo off
 title Altus Vera LMS — Startup
+cd /d "%~dp0"
 
 echo.
 echo  ======================================================
@@ -7,22 +8,29 @@ echo    ALTUS VERA LMS  ^|  Learn . Grow . Succeed
 echo  ======================================================
 echo.
 
-:: ── 1. Apply EF Core migrations ────────────────────────
-echo [1/3] Applying database migrations...
-cd /d "%~dp0"
-dotnet ef database update --project src\AltuVera.LMS.Infrastructure --startup-project src\AltuVera.LMS.API
+where node >nul 2>nul
 if errorlevel 1 (
-  echo ERROR: Database migration failed. Check your connection string in appsettings.json
+  echo ERROR: Node.js 20 or newer is required. Install it from https://nodejs.org
+  pause
+  exit /b 1
+)
+
+:: ── 1. Install packages (first run only) ───────────────
+echo [1/3] Checking packages...
+if not exist "server\node_modules" ( call npm --prefix server ci --omit=dev || goto :fail )
+if not exist "web\node_modules" ( call npm --prefix web ci || goto :fail )
+if not exist "server\.env" (
+  echo ERROR: server\.env is missing. Copy server\.env.example to server\.env and fill it in.
   pause
   exit /b 1
 )
 echo       Done.
 echo.
 
-:: ── 2. Start API in background ──────────────────────────
+:: ── 2. Start API (applies database migrations on start) ─
 echo [2/3] Starting API server on http://localhost:5100 ...
-start "Altus Vera LMS API" /min cmd /c "cd /d "%~dp0src\AltuVera.LMS.API" && dotnet run --urls http://localhost:5100"
-timeout /t 3 /nobreak >nul
+start "Altus Vera LMS API" /min cmd /c "cd /d "%~dp0server" && npm start"
+timeout /t 5 /nobreak >nul
 echo       Done.
 echo.
 
@@ -33,7 +41,6 @@ timeout /t 4 /nobreak >nul
 echo       Done.
 echo.
 
-:: ── Open browser ────────────────────────────────────────
 echo  Opening http://localhost:5101 in your browser...
 start "" "http://localhost:5101"
 echo.
@@ -41,12 +48,18 @@ echo  ======================================================
 echo    System is running.
 echo    API  : http://localhost:5100
 echo    Web  : http://localhost:5101
+echo    Demo accounts (only when SEED_DEMO_DATA=true):
 echo    Registrar: admin@altusvera.lms             /  Admin@123
 echo    Lecturer : kperera@altusvera.lk            /  Lecturer@123
 echo    Student  : dvdsilva@students.altusvera.lk  /  Student@123
 echo  ======================================================
 echo.
-echo  Close this window to keep servers running in background.
 echo  To stop: close the "Altus Vera LMS API" and "Altus Vera LMS Web" windows.
 echo.
 pause
+exit /b 0
+
+:fail
+echo ERROR: npm install failed.
+pause
+exit /b 1

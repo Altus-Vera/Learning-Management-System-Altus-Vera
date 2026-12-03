@@ -134,7 +134,10 @@ function PasswordForm() {
     if (nw === cur) return setErr('The new password must be different from the current password')
     setBusy(true)
     try {
-      await api.post('/api/auth/change-password', { currentPassword: cur, newPassword: nw })
+      const { data } = await api.post<{ token?: string }>('/api/auth/change-password', { currentPassword: cur, newPassword: nw })
+      // Changing the password signs out every other session; keep this one with the fresh token.
+      const auth = useAuthStore.getState()
+      if (data?.token && auth.user) auth.setUser({ ...auth.user, token: data.token })
       setCur(''); setNw(''); setAgain(''); toast('Password has been changed')
     } catch (e) {
       setErr(isAxiosError(e) && e.response ? (e.response.data?.error ?? 'Invalid current password') : 'Unable to connect to the server. Please try again.')

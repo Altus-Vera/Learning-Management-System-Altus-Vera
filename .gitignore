@@ -1,13 +1,4 @@
-# .NET
-bin/
-obj/
-*.user
-*.suo
-.vs/
-*.nupkg
 *.log
-
-# EF migrations (keep source, ignore snapshots if needed)
 
 # Node
 web/node_modules/
@@ -18,5 +9,7 @@ web/.env.local
 .idea/
 *.DS_Store
 
-# Uploaded submission files
-App_Data/
+# Server secrets, database file and uploaded submission files
+server/.env
+server/data/
+server/node_modules/

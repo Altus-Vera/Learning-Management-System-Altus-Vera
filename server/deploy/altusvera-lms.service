@@ -1,0 +1,38 @@
+# systemd unit for the Altus Vera LMS API (Linux).
+# Install: sudo cp altusvera-lms.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#          sudo systemctl enable --now altusvera-lms
+[Unit]
+Description=Altus Vera LMS (Node.js)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lms
+Group=lms
+WorkingDirectory=/opt/altusvera-lms/server
+EnvironmentFile=/opt/altusvera-lms/server/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node src/index.js
+Restart=on-failure
+RestartSec=5
+
+# Hardening: the process can only write to its data folder.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/altusvera-lms/server/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
