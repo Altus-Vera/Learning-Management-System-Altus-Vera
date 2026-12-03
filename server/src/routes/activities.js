@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { insertId } from '../db/knex.js'
+import { dialect, insertId } from '../db/knex.js'
 import { badRequest, forbidden, intParam, notFound, now, parse, text, toBool } from '../lib/core.js'
 import { audit, ensureCanAct, ensureTeaches, loadActivity, requireTeacher } from '../lib/access.js'
 import { handle } from '../lib/http.js'
@@ -125,6 +125,9 @@ activitiesRouter.post('/feedback/:id/responses', handle(async ({ q, user, params
   const r = FeedbackBody.safeParse(body)
   if (!r.success) throw badRequest('There are required fields in this form that must be completed.')
   await q('feedbackResponses').insert({ activityId: a.id, userId: user.id, answersJson: JSON.stringify(r.data), at: now() })
+  // A second, simultaneous submission is rolled back.
+  const mine = await q('feedbackResponses').where({ activityId: a.id, userId: user.id }).count('id as n').first()
+  if (Number(mine.n) > 1) throw badRequest("You've already completed this activity.")
 }))
 
 // ── Group choice ──
@@ -141,6 +144,9 @@ activitiesRouter.post('/choices/:id/join', handle(async ({ q, user, params, body
   if (b.groupId != null) {
     const target = groups.find((g) => g.id === b.groupId)
     if (!target) throw notFound('Group not found')
+    // Lock the group row for this transaction so simultaneous joins are handled one at a time.
+    // (SQLite runs one write transaction at a time, so it needs no row lock.)
+    if (dialect !== 'better-sqlite3') await q('choiceGroups').where({ id: target.id }).forUpdate().first('id')
     if (current?.groupId === target.id) return
     if (members.filter((m) => m.groupId === target.id).length >= target.capacity) throw badRequest(`${target.name} is full.`)
     await q('choiceGroupMembers').insert({ groupId: target.id, userId: user.id, memberName: user.name })

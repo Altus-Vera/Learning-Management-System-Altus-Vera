@@ -20,6 +20,8 @@ if (/change[-_ ]?me|secret|example/i.test(jwtSecret) && isProd) fail('JWT_SECRET
 const client = (env.DB_CLIENT ?? 'mssql').toLowerCase()
 if (!['mssql', 'pg', 'mysql2', 'better-sqlite3'].includes(client)) fail(`Unsupported DB_CLIENT "${client}". Use mssql, pg, mysql2 or better-sqlite3.`)
 
+if (isProd && (env.ALLOWED_ORIGINS ?? '').split(',').some((o) => /localhost|127\.0\.0\.1/.test(o))) console.warn('[config] WARNING: ALLOWED_ORIGINS contains a localhost address in production.')
+
 const int = (v, d) => (v === undefined || v === '' ? d : Number.parseInt(v, 10))
 
 export const config = {

@@ -31,10 +31,12 @@ export function createApp() {
         objectSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'self'"], formAction: ["'self'"],
         upgradeInsecureRequests: config.forceHttps ? [] : null,
       },
-    } : { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+    } : { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'none'"] } },
     crossOriginResourcePolicy: { policy: 'same-site' },
     strictTransportSecurity: config.forceHttps ? { maxAge: 31_536_000, includeSubDomains: true } : false,
   }))
+
+  app.use((_req, res, next) => { res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()'); next() })
 
   const origins = new Set(config.allowedOrigins)
   app.use(cors({
@@ -45,14 +47,19 @@ export function createApp() {
     maxAge: 600,
   }))
 
-  // General API rate limit per client IP (generous; protects against floods and scraping).
-  app.use('/api', rateLimit({ windowMs: 60_000, limit: Number(process.env.API_RATE_LIMIT_PER_MINUTE ?? 600), standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many requests. Please slow down.' } }))
+  // Flood protection per client IP. Generous, because a whole campus can share one public IP.
+  app.use('/api', rateLimit({ windowMs: 60_000, limit: Number(process.env.API_RATE_LIMIT_PER_IP_PER_MINUTE ?? 5000), standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many requests from this network. Please slow down.' } }))
   app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next() })
   app.use('/api', express.json({ limit: '1mb', strict: true }))
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
   app.use('/api/auth', authRouter)
   app.use('/api/v1', authenticate)
+  // Per signed-in user (after authentication, so it cannot be dodged by changing IP or forging ids).
+  app.use('/api/v1', rateLimit({
+    windowMs: 60_000, limit: Number(process.env.API_RATE_LIMIT_PER_USER_PER_MINUTE ?? process.env.API_RATE_LIMIT_PER_MINUTE ?? 600),
+    standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: (req) => `user:${req.user.id}`, message: { error: 'Too many requests. Please slow down.' },
+  }))
   app.use('/api/v1', bootstrapRouter, coursesRouter, assignmentsRouter, activitiesRouter, quizRouter, messagingRouter)
   app.use('/api/v1/analytics', analyticsRouter)
   app.use('/api/v1/registrar', registrarRouter)

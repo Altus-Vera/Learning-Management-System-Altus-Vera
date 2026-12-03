@@ -3,8 +3,8 @@ import { api } from '../../services/api'
 
 export interface BankQuestion { id: number; category: string; text: string; options: string[]; correctIndex: number; explanation: string | null; createdBy: string; createdAt: string }
 export interface PaperQuestion { id: number; text: string; options: string[] }
-export interface ReviewQuestion extends PaperQuestion { chosen: number; correct: number; explanation: string | null }
-export interface AttemptReview { id: number; startedAt: string; finishedAt: string | null; score: number | null; maxScore: number; questions: ReviewQuestion[] }
+export interface ReviewQuestion extends PaperQuestion { chosen: number; correct: number | null; explanation: string | null }
+export interface AttemptReview { id: number; startedAt: string; finishedAt: string | null; score: number | null; maxScore: number; answersHidden?: boolean; questions: ReviewQuestion[] }
 export interface ItemData {
   questions: { id: number; text: string; category: string; options: string[]; correctIndex: number }[]
   attempts: { id: number; userId: string; score: number | null; maxScore: number; questionIds: number[]; answers: Record<string, number> }[]

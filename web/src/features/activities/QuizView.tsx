@@ -189,11 +189,14 @@ function Review({ review, onClose, s }: { review: AttemptReview; onClose: () => 
         ))}
       </div>
       {review.questions.length === 0 && <div className="card p-6 text-sm muted">This attempt was made before the question bank was introduced, so its questions cannot be shown.</div>}
+      {review.answersHidden && <div className="card p-4 text-sm" style={{ background: 'var(--color-bg-subtle)' }}>Correct answers and explanations will be shown when the quiz closes or when you have used all your attempts.</div>}
       {review.questions.map((q, i) => {
-        const ok = q.chosen === q.correct
+        const hidden = q.correct === null
+        const ok = !hidden && q.chosen === q.correct
+        const edge = hidden ? 'var(--color-border)' : ok ? 'var(--color-green)' : 'var(--color-red)'
         return (
-          <div key={q.id} className="card p-5" style={{ borderLeft: `4px solid ${ok ? 'var(--color-green)' : 'var(--color-red)'}` }}>
-            <div className="text-xs font-semibold muted">Question {i + 1} · {ok ? 'Correct' : q.chosen < 0 ? 'Not answered' : 'Incorrect'} · Mark {ok ? '1.00' : '0.00'} out of 1.00</div>
+          <div key={q.id} className="card p-5" style={{ borderLeft: `4px solid ${edge}` }}>
+            <div className="text-xs font-semibold muted">Question {i + 1} · {q.chosen < 0 ? 'Not answered' : hidden ? 'Answered' : ok ? 'Correct' : 'Incorrect'}{!hidden && ` · Mark ${ok ? '1.00' : '0.00'} out of 1.00`}</div>
             <div className="font-semibold mt-1 mb-3" style={{ color: 'var(--color-heading)' }}>{q.text}</div>
             <div className="space-y-1.5">
               {q.options.map((o, j) => (

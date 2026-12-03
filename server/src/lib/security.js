@@ -31,11 +31,24 @@ export async function dummyVerify(password) {
   await verifyPassword(password, dummyHash)
 }
 
-export function passwordProblem(pw) {
+// Passwords that pass the character rules but appear at the top of breached-password lists.
+const COMMON = new Set(['password1!', 'password@1', 'password@123', 'p@ssw0rd', 'p@ssword1', 'welcome@123', 'welcome1!', 'admin@123', 'admin@1234', 'qwerty@123', 'qwerty123!', 'abc@1234', 'abcd@1234', 'test@123', 'test@1234', 'student@123', 'lecturer@123', 'changeme1!', 'letmein1!', 'iloveyou1!', 'passw0rd!', 'summer2026!', 'winter2026!', 'altusvera@123', 'altus@123'])
+
+/** Returns a reason the password is not acceptable, or null. `user` (optional) blocks passwords built from the person's own details. */
+export function passwordProblem(pw, user) {
   if (typeof pw !== 'string' || pw.length < 8) return 'Password must be at least 8 characters long.'
   if (pw.length > 128) return 'Password must be at most 128 characters long.'
   if (!/[a-z]/.test(pw) || !/[A-Z]/.test(pw) || !/\d/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) return 'Password must contain an upper case letter, a lower case letter, a digit and a special character.'
+  const lower = pw.toLowerCase()
+  if (COMMON.has(lower)) return 'This password is too common. Choose a less predictable one.'
+  const personal = [String(user?.email ?? '').split('@')[0], user?.firstName, user?.lastName].map((x) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')).filter((x) => x.length >= 4)
+  if (personal.some((x) => lower.replace(/[^a-z0-9]/g, '').includes(x))) return 'The password must not contain your name or e-mail address.'
   return null
+}
+
+/** Security events go to the server log (one JSON line each) for monitoring and incident response. */
+export function securityLog(event, details) {
+  console.log(JSON.stringify({ at: new Date().toISOString(), type: 'security', event, ...details }))
 }
 
 export function issueToken(user) {
@@ -78,7 +91,9 @@ export async function authenticate(req, _res, next) {
     }
     const row = await db('users').where({ id: String(payload.sub) }).first('id', 'email', 'firstName', 'lastName', 'role', 'isActive', 'tokenVersion')
     if (!row || !toBool(row.isActive) || Number(row.tokenVersion) !== Number(payload.tv)) throw new HttpError(401, 'Your session is no longer valid. Please log in again.')
+    if (!payload.jti || (await db('revokedTokens').where({ jti: String(payload.jti) }).first('jti'))) throw new HttpError(401, 'You have signed out. Please log in again.')
     req.user = currentUser(row)
+    req.token = { jti: String(payload.jti), exp: Number(payload.exp) }
     next()
   } catch (e) { next(e) }
 }

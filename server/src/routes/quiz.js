@@ -112,16 +112,31 @@ quizRouter.post('/courses/:courseId/questions/import', handle(async ({ q, user, 
 }))
 
 // ── Attempts ──
+/** Grace period for network delay when the timer runs out. */
+const GRACE_MINUTES = 1
+/** When answers stop being accepted: the time limit or the quiz close date, whichever is first, plus the grace period. */
+function attemptDeadline(attempt, s) {
+  let end = addMinutes(toDate(attempt.startedAt), s.timeLimitMins)
+  if (s.closeDate && s.closeDate < end) end = s.closeDate
+  return addMinutes(end, GRACE_MINUTES)
+}
+const finishedCount = async (q, activityId, userId) =>
+  Number((await q('quizAttempts').where({ activityId, userId }).whereNotNull('finishedAt').count('id as n').first()).n)
+
 quizRouter.post('/quizzes/:id/attempts', handle(async ({ q, user, params }) => {
   const { a, s } = await loadQuiz(q, parse(intParam, params.id))
   await ensureCanAct(q, user, a)
   const t = now()
   if (s.openDate && t < s.openDate) throw badRequest('This quiz is not open yet.')
   if (s.closeDate && t > s.closeDate) throw badRequest('This quiz has closed.')
-  const used = await q('quizAttempts').where({ activityId: a.id, userId: user.id }).whereNotNull('finishedAt').count('id as n').first()
-  if (s.attemptsAllowed > 0 && Number(used.n) >= s.attemptsAllowed) throw badRequest('No more attempts are allowed.')
 
   let open = await q('quizAttempts').where({ activityId: a.id, userId: user.id }).whereNull('finishedAt').first()
+  // An attempt left open past its deadline is closed with no answers and counts as used.
+  if (open?.layoutJson && t > attemptDeadline(open, s)) {
+    await q('quizAttempts').where({ id: open.id }).update({ finishedAt: attemptDeadline(open, s), answersJson: '{}', score: 0 })
+    open = null
+  }
+  if (!open && s.attemptsAllowed > 0 && (await finishedCount(q, a.id, user.id)) >= s.attemptsAllowed) throw badRequest('No more attempts are allowed.')
   if (!open || !open.layoutJson) {
     const poolQ = q('questions').where({ courseId: a.courseId })
     if (s.category && s.category !== 'All') poolQ.andWhere({ category: s.category })
@@ -135,7 +150,10 @@ quizRouter.post('/quizzes/:id/attempts', handle(async ({ q, user, params }) => {
     })
     if (open) await q('quizAttempts').where({ id: open.id }).del()
     const id = await insertId(q, 'quizAttempts', { activityId: a.id, userId: user.id, startedAt: t, finishedAt: null, answersJson: '{}', score: null, maxScore: layout.length, layoutJson: JSON.stringify(layout) })
-    open = await q('quizAttempts').where({ id }).first()
+    // Two simultaneous starts must not create two open attempts: keep the oldest.
+    const opens = await q('quizAttempts').where({ activityId: a.id, userId: user.id }).whereNull('finishedAt').orderBy('id')
+    if (opens.length > 1 && opens[0].id !== id) await q('quizAttempts').where({ id }).del()
+    open = opens[0]
   }
   return { id: open.id, userId: open.userId, startedAt: iso(open.startedAt), finishedAt: null, answers: {}, score: null, maxScore: open.maxScore, questions: await paper(q, open) }
 }))
@@ -150,6 +168,13 @@ quizRouter.post('/quiz-attempts/:id/finish', handle(async ({ q, user, params, bo
   if (attempt.finishedAt) return { score: attempt.score ?? 0, maxScore: attempt.maxScore }
   const { s } = await loadQuiz(q, attempt.activityId)
   const layout = layoutOf(attempt)
+  const deadline = attemptDeadline(attempt, s)
+  const t = now()
+  // Answers sent after the deadline (time limit or close date, plus grace) are not accepted.
+  if (t > deadline) {
+    await q('quizAttempts').where({ id: attempt.id }).update({ finishedAt: deadline, answersJson: '{}', score: 0, maxScore: layout.length })
+    throw badRequest('The time for this attempt has run out, so the answers could not be accepted.')
+  }
   const qs = await questionsById(q, layout.map((l) => l.questionId))
   const stored = {}
   let score = 0
@@ -160,10 +185,7 @@ quizRouter.post('/quiz-attempts/:id/finish', handle(async ({ q, user, params, bo
     stored[item.questionId] = original
     if (qs.get(item.questionId)?.correctIndex === original) score++
   }
-  // Answers submitted after the time limit are recorded at the deadline (one minute grace).
-  const deadline = addMinutes(toDate(attempt.startedAt), s.timeLimitMins + 1)
-  const t = now()
-  await q('quizAttempts').where({ id: attempt.id }).update({ finishedAt: t > deadline ? deadline : t, answersJson: JSON.stringify(stored), score, maxScore: layout.length })
+  await q('quizAttempts').where({ id: attempt.id }).update({ finishedAt: t, answersJson: JSON.stringify(stored), score, maxScore: layout.length })
   return { score, maxScore: layout.length }
 }))
 
@@ -172,19 +194,27 @@ quizRouter.get('/quiz-attempts/:id', handle(async ({ q, user, params }) => {
   const attempt = await q('quizAttempts').where({ id: parse(intParam, params.id) }).first()
   if (!attempt) throw notFound('Attempt not found')
   const { a, s } = await loadQuiz(q, attempt.activityId)
+  let showAnswers = true
   if (attempt.userId !== user.id) { requireTeacher(user); await ensureTeaches(q, user, a.courseId) }
-  else if (!attempt.finishedAt) throw badRequest('Finish the attempt before reviewing it.')
-  else if (!s.reviewAfterClose) throw forbidden('Review is not permitted for this quiz.')
+  else {
+    if (!attempt.finishedAt) throw badRequest('Finish the attempt before reviewing it.')
+    if (!s.reviewAfterClose) throw forbidden('Review is not permitted for this quiz.')
+    await ensureCanAct(q, user, a)
+    // Correct answers stay hidden while the student could still use them in another attempt.
+    const closed = s.closeDate && now() > s.closeDate
+    const noAttemptsLeft = s.attemptsAllowed > 0 && (await finishedCount(q, a.id, user.id)) >= s.attemptsAllowed
+    showAnswers = Boolean(closed || noAttemptsLeft)
+  }
   const answers = parseJson(attempt.answersJson, {})
   const layout = layoutOf(attempt)
   const qs = await questionsById(q, layout.map((l) => l.questionId))
   return {
-    id: attempt.id, startedAt: iso(attempt.startedAt), finishedAt: iso(attempt.finishedAt), score: attempt.score, maxScore: attempt.maxScore,
+    id: attempt.id, startedAt: iso(attempt.startedAt), finishedAt: iso(attempt.finishedAt), score: attempt.score, maxScore: attempt.maxScore, answersHidden: !showAnswers,
     questions: layout.filter((l) => qs.has(l.questionId)).map((l) => {
       const question = qs.get(l.questionId)
       const opts = options(question)
       const key = String(l.questionId)
-      return { id: question.id, text: question.text, options: l.order.map((i) => opts[i]), chosen: key in answers ? l.order.indexOf(answers[key]) : -1, correct: l.order.indexOf(question.correctIndex), explanation: question.explanation }
+      return { id: question.id, text: question.text, options: l.order.map((i) => opts[i]), chosen: key in answers ? l.order.indexOf(answers[key]) : -1, correct: showAnswers ? l.order.indexOf(question.correctIndex) : null, explanation: showAnswers ? question.explanation : null }
     }),
   }
 }))

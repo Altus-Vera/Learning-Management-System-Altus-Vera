@@ -8,7 +8,8 @@ import { db, insertId } from '../db/knex.js'
 import { badRequest, fmtGrade, forbidden, intParam, iso, notFound, now, parse, parseJson, text, toBool, toDate, toNum, userIdParam } from '../lib/core.js'
 import { audit, ensureCanAct, ensureEnrolledStudent, ensureTeaches, loadActivity, notify, requireTeacher, userName } from '../lib/access.js'
 import { handle } from '../lib/http.js'
-import { deleteStored, newStoredName, resolveStored, safeFileName } from '../lib/storage.js'
+import { contentMatchesExtension, deleteStored, newStoredName, resolveStored, safeFileName } from '../lib/storage.js'
+import rateLimit from 'express-rate-limit'
 
 export const assignmentsRouter = Router()
 
@@ -63,7 +64,17 @@ const upload = multer({
   limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1, fields: 5, parts: 6 },
 })
 
-assignmentsRouter.post('/assignments/:id/files', (req, res, next) => {
+// Uploads per user, on top of the general API limit (protects disk space and bandwidth).
+const uploadLimiter = rateLimit({
+  windowMs: 10 * 60_000,
+  limit: Number(process.env.UPLOAD_LIMIT_PER_10MIN ?? 60),
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user?.id}`,
+  handler: (_req, res) => res.status(429).json({ error: 'Too many uploads. Please wait a few minutes and try again.' }),
+})
+
+assignmentsRouter.post('/assignments/:id/files', uploadLimiter, (req, res, next) => {
   upload.single('file')(req, res, async (err) => {
     const file = req.file
     const cleanup = () => { if (file) fs.rm(file.path, { force: true }, () => {}) }
@@ -83,6 +94,7 @@ assignmentsRouter.post('/assignments/:id/files', (req, res, next) => {
         if (accepted.length && !accepted.includes(ext)) throw badRequest(`${name}: File type ${ext || '(none)'} is not accepted. Accepted file types: ${s.acceptedTypes}`)
         if (file.size > s.maxSizeMb * 1024 * 1024) throw badRequest(`${name} is too large. The maximum size is ${s.maxSizeMb} MB.`)
         if (file.size === 0) throw badRequest(`${name} is empty.`)
+        if (!contentMatchesExtension(file.path, ext)) throw badRequest(`${name}: the file content does not match a ${ext} file. Please upload the original document.`)
         const sub = await getOrCreateSubmission(q, a.id, user.id)
         if (locked(sub, s)) throw badRequest(LOCKED_MSG)
         if (sub.files.length >= s.maxFiles) throw badRequest(`You can attach a maximum of ${s.maxFiles} file(s) to this submission.`)

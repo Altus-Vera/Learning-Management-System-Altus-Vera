@@ -43,6 +43,10 @@ When the server starts it:
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The first admin account. Used only when that account does not exist yet |
 | `SEED_DEMO_DATA` | `true` adds the demo courses and users. Keep it `false` in production |
 | `LOGIN_MAX_FAILURES`, `LOGIN_LOCKOUT_MINUTES` | Account lockout after repeated wrong passwords (default 5 failures, 15 minutes) |
+| `API_RATE_LIMIT_PER_USER_PER_MINUTE` | Requests per signed-in user per minute (default 600) |
+| `API_RATE_LIMIT_PER_IP_PER_MINUTE` | Flood limit per IP (default 5000; a whole campus can share one IP) |
+| `LOGIN_IP_LIMIT_PER_15MIN` | All login attempts per IP per 15 minutes (default 1000) |
+| `UPLOAD_LIMIT_PER_10MIN` | File uploads per user per 10 minutes (default 60) |
 
 ## Running on a Linux server (Ubuntu / Debian)
 
@@ -87,7 +91,7 @@ For a quick trial without nginx, `./start.sh` from the repository root builds th
 
 ## Security
 
-- **Passwords:** hashed with scrypt. The policy requires 8+ characters with upper and lower case letters, a digit and a symbol. Changing a password signs out every other session.
+- **Passwords:** hashed with scrypt. The policy requires 8+ characters with upper and lower case letters, a digit and a symbol, and rejects common breached passwords and passwords containing the user's name or e-mail. Changing a password signs out every other session; signing out revokes the token on the server.
 - **Login protection:**
   - An account locks after repeated failures.
   - Failed logins are rate-limited per IP and email.
@@ -108,6 +112,9 @@ For a quick trial without nginx, `./start.sh` from the repository root builds th
   - API responses are never cached.
   - Internal errors are not exposed.
 - **Secrets:** they live in `.env` only, which is git-ignored.
+- **Logging:** security events (logins, failures, lockouts, password changes, sign-outs) are written to the log as JSON lines with `"type":"security"`. Lockouts and password changes also appear in the registrar's audit log.
+
+The full audit, with test results, is in [`../docs/Security_Audit.md`](../docs/Security_Audit.md).
 
 ## Scripts
 
@@ -117,6 +124,7 @@ For a quick trial without nginx, `./start.sh` from the repository root builds th
 | `npm run dev` | Runs the server and restarts on code changes |
 | `npm run migrate` | Applies database migrations only |
 | `npm run seed` | Creates the admin account, plus demo data when `SEED_DEMO_DATA=true` |
+| `npm run reset-password -- <email> [password]` | Resets a user's password from the server console (prints a strong random one if none is given) and signs out their sessions |
 | `npm run test:e2e` | End-to-end API tests (`../tests/e2e-api.mjs`) against a running server with demo data |
 
 ## Demo accounts (`SEED_DEMO_DATA=true`)

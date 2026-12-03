@@ -148,13 +148,15 @@ bootstrapRouter.get('/bootstrap', handle(async ({ q, user }) => {
 
   // ── Registrar data ──
   const blocks = await (isAdmin ? q('accessBlocks') : q('accessBlocks').where({ studentId: me }))
-  const extensions = await (teacher ? q('submissionExtensions') : q('submissionExtensions').where({ studentId: me }))
-  const overrides = teacher ? await q('gradeOverrides') : []
+  // Lecturers only get registrar data for activities in the courses they teach.
+  const inMyActivities = (rows) => (isAdmin ? rows : rows.filter((r) => activityIds.has(r.activityId)))
+  const extensions = inMyActivities(await (teacher ? q('submissionExtensions') : q('submissionExtensions').where({ studentId: me })))
+  const overrides = teacher ? inMyActivities(await q('gradeOverrides')) : []
   const payments = isAdmin ? await q('payments') : []
   const audit = isAdmin ? (await q('auditLogs').orderBy('at', 'desc').orderBy('id', 'desc').limit(500)).map((a) => ({ id: a.id, at: iso(a.at), actor: a.actor, role: a.role, kind: a.kind, target: a.target, detail: a.detail })) : []
   const autoBlock = isAdmin && (await q('systemSettings').where({ key: 'AutoBlockUnpaid' }).first('value'))?.value === 'true'
   const batches = (await q('batches').orderBy('id')).map((b) => ({ id: b.code, name: b.name, programme: b.programme, intake: b.intake, year: b.year, semester: b.semester }))
-  const visibleEnrolments = teacher ? enrolments : enrolments.filter((e) => e.userId === me)
+  const visibleEnrolments = isAdmin ? enrolments : isLecturer ? enrolments.filter((e) => courseIds.has(e.courseId)) : enrolments.filter((e) => e.userId === me)
   const blockDto = (b) => ({ reason: b.reason, at: iso(b.at), by: b.blockedBy })
   const firstBy = (rows, key) => { const m = {}; for (const r of rows) m[key(r)] ??= blockDto(r); return m }
 

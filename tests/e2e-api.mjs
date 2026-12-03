@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 // End-to-end API test for every role and feature. Run: node e2e.mjs
 const BASE = 'http://localhost:5100'
 const results = []
@@ -18,6 +20,12 @@ const acts = (b) => b.lms.courses.flatMap((c) => c.sections.flatMap((s) => s.act
 
 const stamp = Date.now().toString().slice(-5)
 
+// Restores a demo account's password with the server's console tool (the API refuses weak passwords).
+const resetDemoPassword = (email, password = 'Student@123') =>
+  execFileSync(process.execPath, [fileURLToPath(new URL('../server/src/db/reset-password.js', import.meta.url)), email, password, '--allow-weak'], { cwd: fileURLToPath(new URL('../server/', import.meta.url)), stdio: 'pipe' })
+// Start from a known state even if an earlier run stopped half-way.
+resetDemoPassword('gpadnilwala@students.altusvera.lk')
+
 // ── Auth ──
 const bad = await req(null, 'POST', '/api/auth/login', { email: 'dvdsilva@students.altusvera.lk', password: 'wrong' })
 ok('auth: wrong password rejected', bad.status === 401)
@@ -32,6 +40,9 @@ ok('auth: student/lecturer/admin login', S?.token && L?.token && A?.token, `${S?
 
 // clean slate for DVD: remove any blocks
 await req(A.token, 'POST', '/api/v1/registrar/unblocks', { studentIds: [S.userId], courseId: null, all: true })
+// BS401.3 belongs to Dr. K. Perera (an interrupted run may have left it reassigned)
+const bs401 = (await boot(A.token)).lms.courses.find((c) => c.shortName === 'BS401.3')
+if (bs401.lecturerId !== L.userId) await req(A.token, 'PUT', `/api/v1/registrar/courses/${bs401.id}/lecturer`, { lecturerId: L.userId })
 
 let bs = await boot(S.token), bl = await boot(L.token), ba = await boot(A.token)
 ok('bootstrap: student sees only enrolled courses', bs.lms.courses.length >= 1 && bs.lms.courses.length <= ba.lms.courses.length, `${bs.lms.courses.length} courses`)
@@ -201,7 +212,7 @@ ok('quiz: cannot finish others attempt', r.status === 403)
 r = await req(S2.token, 'POST', `/api/v1/quiz-attempts/${att.id}/finish`, { answers: allCorrect })
 ok('quiz: server scores a perfect paper', r.status === 200 && r.data.score === att.questions.length && r.data.maxScore === att.questions.length, `score ${r.data?.score}/${r.data?.maxScore}`)
 const review = await req(S2.token, 'GET', `/api/v1/quiz-attempts/${att.id}`)
-ok('quiz: review shows the drawn paper with answers', review.status === 200 && review.data.questions.length === att.questions.length && review.data.questions.every((q) => q.chosen === q.correct))
+ok('quiz: review hides correct answers while attempts remain', review.status === 200 && review.data.answersHidden === true && review.data.questions.length === att.questions.length && review.data.questions.every((q) => q.correct === null && q.explanation === null && q.chosen >= 0))
 r = await req(L.token, 'POST', `/api/v1/courses/${course.id}/questions/import`, { category: 'E2E', text: `E2E question ${stamp}?\nWrong\n*Right\nAlso wrong` })
 ok('bank: import questions', r.status === 200 && r.data.imported === 1)
 r = await req(L.token, 'POST', `/api/v1/courses/${course.id}/questions/import`, { category: 'E2E', text: `No correct marked\nA\nB` })
@@ -216,8 +227,23 @@ ok('bank: other lecturer cannot read', r.status === 403)
 const used = (bs2 => (bs2.activity.attempts[quizOpen.id] ?? []).filter((x) => x.finishedAt).length)(await boot(S2.token))
 await req(L.token, 'PUT', `/api/v1/activities/${quizOpen.id}`, { quiz: { ...lQuiz.quiz, attemptsAllowed: used } })
 r = await req(S2.token, 'POST', `/api/v1/quizzes/${quizOpen.id}/attempts`)
+const reviewDone = await req(S2.token, 'GET', `/api/v1/quiz-attempts/${att.id}`)
 await req(L.token, 'PUT', `/api/v1/activities/${quizOpen.id}`, { quiz: lQuiz.quiz })
 ok('quiz: attempt limit enforced', r.status === 400, r.data?.error)
+ok('quiz: review shows answers once no attempts remain', reviewDone.status === 200 && !reviewDone.data.answersHidden && reviewDone.data.questions.every((q) => q.chosen === q.correct))
+// Answers sent after the deadline are refused (deadline forced into the past by closing the quiz).
+await req(L.token, 'PUT', `/api/v1/activities/${quizOpen.id}`, { quiz: { ...lQuiz.quiz, attemptsAllowed: 0 } })
+const lateAtt = (await req(S.token, 'POST', `/api/v1/quizzes/${quizOpen.id}/attempts`)).data
+await req(L.token, 'PUT', `/api/v1/activities/${quizOpen.id}`, { quiz: { ...lQuiz.quiz, attemptsAllowed: 0, closeDate: new Date(Date.now() - 5 * 60_000).toISOString() } })
+r = await req(S.token, 'POST', `/api/v1/quiz-attempts/${lateAtt?.id}/finish`, { answers: {} })
+await req(L.token, 'PUT', `/api/v1/activities/${quizOpen.id}`, { quiz: lQuiz.quiz })
+ok('quiz: answers after the deadline are refused', lateAtt?.id && r.status === 400, r.data?.error)
+r = await req(L.token, 'GET', `/api/v1/quizzes/${quizOpen.id}/item-data`)
+ok('quiz: lecturer item analysis data', r.status === 200 && Array.isArray(r.data?.attempts) && r.data.attempts.length > 0)
+r = await req(L2.token, 'GET', `/api/v1/quizzes/${quizOpen.id}/item-data`)
+ok('quiz: other lecturer cannot read item data', r.status === 403)
+r = await req(S.token, 'GET', `/api/v1/quizzes/${quizOpen.id}/item-data`)
+ok('quiz: student cannot read item data', r.status === 403)
 bl = await boot(L.token)
 ok('quiz: lecturer sees student attempts', (bl.activity.attempts[quizOpen.id] ?? []).some((x) => x.userId === S2.userId))
 
@@ -312,9 +338,12 @@ r = await req(S2.token, 'POST', '/api/auth/change-password', { currentPassword: 
 const relog = await login('gpadnilwala@students.altusvera.lk', 'NewPass@1234')
 const oldTokenAfterChange = await req(S2.token, 'GET', '/api/v1/bootstrap')
 ok('password: change signs out old sessions', oldTokenAfterChange.status === 401)
-const reverted = await req(relog?.token, 'POST', '/api/auth/change-password', { currentPassword: 'NewPass@1234', newPassword: 'Student@123' })
-ok('password: change + login with new + revert', r.status === 200 && relog?.token && reverted.status === 200)
-S2.token = reverted.data?.token // the change returns a fresh token for the current session
+// The demo password is on the blocked list, so it can only be restored with the server's admin tool.
+const blockedRevert = await req(relog?.token, 'POST', '/api/auth/change-password', { currentPassword: 'NewPass@1234', newPassword: 'Student@123' })
+ok('password: weak demo password cannot be set through the API', blockedRevert.status === 400)
+resetDemoPassword('gpadnilwala@students.altusvera.lk')
+ok('password: change + login with new + revert', r.status === 200 && relog?.token && (await login('gpadnilwala@students.altusvera.lk', 'Student@123'))?.token)
+S2.token = (await login('gpadnilwala@students.altusvera.lk', 'Student@123')).token
 
 // ── Registrar ──
 r = await req(L.token, 'POST', '/api/v1/registrar/blocks', { studentIds: [S.userId], courseId: null, reason: 'x' })
@@ -385,6 +414,60 @@ if (r.status !== 404) {
   r = await req(A.token, 'GET', '/api/v1/analytics/at-risk')
   ok('analytics: registrar sees all courses', r.status === 200 && r.data?.courses?.length === 6)
 }
+
+// ── Endpoints and protections added in the security review ──
+r = await req(L.token, 'POST', `/api/v1/courses/${course.id}/questions`, { category: 'E2E', text: `Edit me ${stamp}`, options: ['A', 'B'], correctIndex: 0, explanation: '' })
+const editId = r.data?.id
+r = await req(L.token, 'PUT', `/api/v1/courses/${course.id}/questions/${editId}`, { category: 'E2E', text: `Edited ${stamp}`, options: ['A', 'B', 'C'], correctIndex: 2, explanation: 'x' })
+const edited = (await req(L.token, 'GET', `/api/v1/courses/${course.id}/questions`)).data.find((q) => q.id === editId)
+ok('bank: edit question', r.status === 204 && edited?.text === `Edited ${stamp}` && edited.correctIndex === 2)
+r = await req(L2.token, 'PUT', `/api/v1/courses/${course.id}/questions/${editId}`, { category: 'E2E', text: 'Hack', options: ['A', 'B'], correctIndex: 0 })
+ok('bank: other lecturer cannot edit', r.status === 403)
+await req(L.token, 'DELETE', `/api/v1/questions/${editId}`)
+
+const forumA = acts(await boot(S.token)).find((a) => a.type === 'forum' && a.name !== 'Announcements' && a.courseId === course.id)
+const dNew = (await req(S.token, 'POST', `/api/v1/forums/${forumA.id}/discussions`, { subject: `Del ${stamp}`, message: 'start' })).data.id
+const root = (await boot(S.token)).activity.forums[forumA.id].find((d) => d.id === dNew).posts[0].id
+const reply = (await req(S2.token, 'POST', `/api/v1/discussions/${dNew}/posts`, { parentId: root, message: 'reply' })).data.id
+const nested = (await req(S.token, 'POST', `/api/v1/discussions/${dNew}/posts`, { parentId: reply, message: 'nested' })).data.id
+r = await req(S.token, 'DELETE', `/api/v1/posts/${reply}`)
+ok('forum: student cannot delete another student\'s post', r.status === 403)
+r = await req(L2.token, 'DELETE', `/api/v1/posts/${reply}`)
+ok('forum: other lecturer cannot delete post', r.status === 403)
+r = await req(S2.token, 'DELETE', `/api/v1/posts/${reply}`)
+const afterDel = (await boot(S.token)).activity.forums[forumA.id].find((d) => d.id === dNew).posts.map((p) => p.id)
+ok('forum: author deletes post and its replies', r.status === 204 && !afterDel.includes(reply) && !afterDel.includes(nested) && afterDel.includes(root))
+await req(S.token, 'DELETE', `/api/v1/discussions/${dNew}`)
+
+r = await req(L.token, 'POST', '/api/v1/analytics/notify', { studentId: S.userId, courseId: course.id, message: `Please see me ${stamp}` })
+ok('analytics: lecturer sends support message', r.status === 204 && (await boot(S.token)).social.notifications.some((n) => n.text === `Please see me ${stamp}`))
+r = await req(L2.token, 'POST', '/api/v1/analytics/notify', { studentId: S.userId, courseId: course.id, message: 'x' })
+ok('analytics: other lecturer cannot message about this course', r.status === 403)
+r = await req(S.token, 'POST', '/api/v1/analytics/notify', { studentId: S2.userId, courseId: course.id, message: 'x' })
+ok('analytics: student cannot send support messages', r.status === 403)
+
+const fake = () => { const f = new FormData(); f.append('file', new Blob(['MZ this is not a pdf']), 'fake.pdf'); return f }
+await req(S.token, 'DELETE', `/api/v1/assignments/${assignOpen.id}/submission`)
+r = await req(S.token, 'POST', `/api/v1/assignments/${assignOpen.id}/files`, fake(), true)
+ok('upload: file content must match its extension', r.status === 400, r.data?.error)
+
+bl = await boot(L.token)
+const myCourseIds = new Set(bl.lms.courses.map((c) => String(c.id)))
+ok('bootstrap: lecturer only gets enrolments for own courses', Object.keys(bl.admin.enrolments).every((k) => myCourseIds.has(k)))
+const myActIds = new Set(acts(bl).map((a) => String(a.id)))
+ok('bootstrap: lecturer only gets extensions/overrides for own courses', [...Object.keys(bl.admin.extensions), ...Object.keys(bl.admin.overrides)].every((k) => myActIds.has(k.split(':')[0])))
+
+r = await req(S2.token, 'POST', '/api/auth/change-password', { currentPassword: 'Student@123', newPassword: 'Password@123' })
+ok('password: common password rejected', r.status === 400, r.data?.error)
+r = await req(S2.token, 'POST', '/api/auth/change-password', { currentPassword: 'Student@123', newPassword: 'Nilwala#2026x' })
+ok('password: password containing own name rejected', r.status === 400, r.data?.error)
+
+const tmp = await login('ckmrathnayaka@students.altusvera.lk', 'Student@123')
+r = await req(tmp.token, 'POST', '/api/auth/logout')
+const afterLogout = await req(tmp.token, 'GET', '/api/v1/bootstrap')
+ok('auth: logout revokes the token immediately', r.status === 204 && afterLogout.status === 401)
+const tmp2 = await login('ckmrathnayaka@students.altusvera.lk', 'Student@123')
+ok('auth: new login works after logout', (await req(tmp2.token, 'GET', '/api/v1/bootstrap')).status === 200)
 
 await req(L.token, 'DELETE', `/api/v1/activities/${freshAssign}`)
 const failed = results.filter((x) => !x.pass)

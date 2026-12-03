@@ -111,6 +111,8 @@ messagingRouter.post('/contacts/:userId/:op', handle(async ({ q, user, params })
   const link = await q('contactLinks').where({ requesterId: me, targetId: other }).orWhere({ requesterId: other, targetId: me }).first()
   switch (op) {
     case 'request':
+      // A user who blocked you does not receive your requests (and is not told that you tried).
+      if (await q('userBlocks').where({ userId: other, blockedId: me }).first('id')) break
       if (!link) {
         await q('contactLinks').insert({ requesterId: me, targetId: other, accepted: false })
         await notify(q, other, 'System', `${user.name} would like to contact you`, `${user.name} sent you a contact request. Open Messages → Contacts → Requests to respond.`, '/dashboard')
@@ -128,6 +130,8 @@ messagingRouter.post('/contacts/:userId/:op', handle(async ({ q, user, params })
       break
     case 'block':
       if (!(await q('userBlocks').where({ userId: me, blockedId: other }).first('id'))) await q('userBlocks').insert({ userId: me, blockedId: other })
+      // Blocking also drops a pending request from that person.
+      if (link && !toBool(link.accepted) && link.requesterId === other) await q('contactLinks').where({ id: link.id }).del()
       break
     case 'unblock':
       await q('userBlocks').where({ userId: me, blockedId: other }).del()

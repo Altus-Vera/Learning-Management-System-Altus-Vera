@@ -8,6 +8,7 @@ import { useLmsStore } from '../../store/lmsStore'
 import { useSocialStore } from '../../store/socialStore'
 import { useRole, useUiStore, roleLabel } from '../../store/uiStore'
 import { initials } from '../../lib/format'
+import { signOut } from '../../services/api'
 
 function useOutside(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null)
@@ -22,7 +23,6 @@ function useOutside(open: boolean, close: () => void) {
 
 export function Topbar({ onMobileMenu }: { onMobileMenu: () => void }) {
   const user = useAuthStore((s) => s.user)
-  const logout = useAuthStore((s) => s.logout)
   const { theme, toggleTheme } = useThemeStore()
   const toggleSidebar = useUiStore((s) => s.toggleSidebar)
   const { canTeach, isTeacher } = useRole()
@@ -157,7 +157,7 @@ export function Topbar({ onMobileMenu }: { onMobileMenu: () => void }) {
                 </button>
               )}
               <div className="my-1.5 border-t" style={{ borderColor: 'var(--color-border)' }} />
-              <button className="dropdown-item w-[calc(100%-12px)]" style={{ color: 'var(--color-red)' }} onClick={() => { logout(); navigate('/login') }}>
+              <button className="dropdown-item w-[calc(100%-12px)]" style={{ color: 'var(--color-red)' }} onClick={async () => { await signOut(); navigate('/login') }}>
                 <LogOut size={16} /> Log out
               </button>
             </div>

@@ -136,6 +136,13 @@ export const migrations = [
       await s.createTable('systemSettings', (t) => { id(t); t.string('key', 100).notNullable().unique(); t.string('value', 1000).notNullable() })
     },
   },
+  {
+    name: '002_revoked_tokens',
+    async up(k) {
+      // Tokens signed out before they expire (logout). Rows are purged once the token would have expired anyway.
+      await k.schema.createTable('revokedTokens', (t) => { t.string('jti', 64).primary(); ts(t, 'expiresAt'); t.index(['expiresAt']) })
+    },
+  },
 ]
 
 export async function migrate(k) {

@@ -58,7 +58,7 @@ export function ProfilePage() {
           <Row icon={MapPin}>{profile.city ? `${profile.city}, ` : ''}{profile.country}</Row>
           <Row icon={Clock}>Timezone: {profile.timezone}</Row>
           {isMe && profile.institution && <Row icon={Building2}>{profile.institution}</Row>}
-          {isMe && profile.webPage && <Row icon={Globe}><a href={profile.webPage} target="_blank" rel="noreferrer">{profile.webPage}</a></Row>}
+          {isMe && profile.webPage && /^https?:\/\//i.test(profile.webPage) && <Row icon={Globe}><a href={profile.webPage} target="_blank" rel="noreferrer">{profile.webPage}</a></Row>}
           {isMe && profile.interests && <div className="flex flex-wrap gap-1.5 pt-1">{profile.interests.split(',').map((i) => i.trim()).filter(Boolean).map((i) => <span key={i} className="badge badge-blue">{i}</span>)}</div>}
           {isMe && profile.description && <p className="pt-2 muted">{profile.description}</p>}
         </Card>

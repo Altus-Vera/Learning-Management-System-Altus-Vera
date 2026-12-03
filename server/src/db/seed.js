@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { config } from '../config.js'
-import { hashPassword } from '../lib/security.js'
+import { hashPassword, passwordProblem } from '../lib/security.js'
 import { insertId } from './knex.js'
 import { banks } from './questionBanks.js'
 
@@ -33,11 +33,13 @@ export async function seed(k) {
   await k.transaction(async (q) => {
     // ── Super admin (Assistant Registrar) ──
     if (!(await q('users').where({ email: ADMIN_EMAIL }).first('id'))) {
-      const pw = process.env.ADMIN_PASSWORD ?? 'Admin@123'
-      if (config.isProd && pw === 'Admin@123') console.warn('[seed] WARNING: the admin account uses the default password. Set ADMIN_PASSWORD or change it after the first login.')
+      const pw = process.env.ADMIN_PASSWORD || 'Admin@123'
+      if (config.isProd && pw === 'Admin@123') throw new Error('Set ADMIN_PASSWORD in .env to a strong password before the first production start (the default demo password is not allowed in production).')
+      if (config.isProd && passwordProblem(pw)) throw new Error(`ADMIN_PASSWORD is not strong enough: ${passwordProblem(pw)}`)
       await createUser(q, { first: 'Altus', last: 'Admin', email: ADMIN_EMAIL, role: 'Admin', password: pw })
       console.log(`[seed] created admin account ${ADMIN_EMAIL}`)
     }
+    if (config.seedDemoData && config.isProd) console.warn('[seed] WARNING: SEED_DEMO_DATA=true in production adds demo accounts with known passwords. Set it to false.')
     if (config.seedDemoData && !(await q('courses').first('id'))) {
       console.log('[seed] adding demo data…')
       await seedDemo(q)

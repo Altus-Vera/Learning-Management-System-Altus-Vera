@@ -8,6 +8,10 @@ async function main() {
   await ensureDatabase()
   await migrate(db)
   await seed(db)
+  // Drop sign-out records for tokens that have expired anyway (on start, then hourly).
+  const purge = () => db('revokedTokens').where('expiresAt', '<', new Date()).del().catch((e) => console.error('[api] token purge failed', e.message))
+  await purge()
+  setInterval(purge, 3_600_000).unref()
   const server = createApp().listen(config.port, config.host, () => {
     console.log(`[api] Altus Vera LMS API listening on http://${config.host}:${config.port} (${config.nodeEnv}, db=${config.db.client})`)
   })
