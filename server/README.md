@@ -25,6 +25,12 @@ When the server starts it:
 3. creates the admin account,
 4. adds demo data (only when `SEED_DEMO_DATA=true`).
 
+### Local PostgreSQL without a server install (demos, testing)
+
+`npm run db:dev` runs a private PostgreSQL 17 stored in `server/data/pgdata`, so you don't need a system PostgreSQL or its superuser password. In `.env` set `DB_CLIENT=pg`, `DB_HOST=127.0.0.1`, `DB_PORT=5434`, `DB_NAME=altusvera_lms`, `DB_USER=lms` and a random `DB_PASSWORD`. The first run creates the database with that login. Keep it running, then start the API in another terminal.
+
+PostgreSQL databases must use **UTF-8**, or emoji and Sinhala/Tamil text cannot be saved. The server creates new databases as UTF-8 and refuses to start on any other encoding. If you create the database yourself, use `CREATE DATABASE altusvera_lms OWNER lms ENCODING 'UTF8' TEMPLATE template0;`.
+
 ## Configuration (`.env`)
 
 | Setting | Meaning |
@@ -55,7 +61,7 @@ When the server starts it:
 curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install -y nodejs postgresql nginx
 sudo -u postgres psql -c "CREATE USER lms WITH PASSWORD 'choose-a-strong-password';"
-sudo -u postgres psql -c "CREATE DATABASE altusvera_lms OWNER lms;"
+sudo -u postgres psql -c "CREATE DATABASE altusvera_lms OWNER lms ENCODING 'UTF8' TEMPLATE template0;"
 
 # 2. App user and code
 sudo useradd --system --create-home --home-dir /opt/altusvera-lms --shell /usr/sbin/nologin lms

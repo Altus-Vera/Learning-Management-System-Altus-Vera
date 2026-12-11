@@ -57,7 +57,7 @@ export async function ensureDatabase() {
       if (r[0]?.id == null) await admin.raw(`CREATE DATABASE ${quoteIdent(d.name, '[', ']')}`)
     } else if (d.client === 'pg') {
       const r = await admin.raw('SELECT 1 FROM pg_database WHERE datname = ?', [d.name])
-      if (r.rows.length === 0) await admin.raw(`CREATE DATABASE ${quoteIdent(d.name, '"', '"')}`)
+      if (r.rows.length === 0) await admin.raw(`CREATE DATABASE ${quoteIdent(d.name, '"', '"')} ENCODING 'UTF8' TEMPLATE template0`)
     } else {
       await admin.raw(`CREATE DATABASE IF NOT EXISTS ${quoteIdent(d.name, '`', '`')} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`)
     }
@@ -78,4 +78,12 @@ export async function insertId(q, table, row) {
   const r = await q(table).insert(row, ['id'])
   const v = r[0]
   return Number(typeof v === 'object' && v !== null ? v.id : v)
+}
+
+/** Refuses to run on a PostgreSQL database that cannot store all Unicode text (emoji, Sinhala, Tamil). */
+export async function checkDatabaseEncoding() {
+  if (dialect !== 'pg') return
+  const r = await db.raw('SELECT pg_encoding_to_char(encoding) AS enc FROM pg_database WHERE datname = current_database()')
+  const enc = r.rows[0]?.enc
+  if (enc !== 'UTF8') throw new Error(`The PostgreSQL database "${config.db.name}" uses the ${enc} character set. Recreate it with: CREATE DATABASE ${config.db.name} ENCODING 'UTF8' TEMPLATE template0;`)
 }

@@ -1,11 +1,12 @@
 import { config } from './config.js'
-import { db, ensureDatabase } from './db/knex.js'
+import { checkDatabaseEncoding, db, ensureDatabase } from './db/knex.js'
 import { migrate } from './db/schema.js'
 import { seed } from './db/seed.js'
 import { createApp } from './app.js'
 
 async function main() {
   await ensureDatabase()
+  await checkDatabaseEncoding()
   await migrate(db)
   await seed(db)
   // Drop sign-out records for tokens that have expired anyway (on start, then hourly).

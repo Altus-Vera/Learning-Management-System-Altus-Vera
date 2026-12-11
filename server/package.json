@@ -14,7 +14,8 @@
     "migrate": "node src/db/migrate.js",
     "seed": "node src/db/seed-cli.js",
     "test:e2e": "node ../tests/e2e-api.mjs",
-    "reset-password": "node src/db/reset-password.js"
+    "reset-password": "node src/db/reset-password.js",
+    "db:dev": "node scripts/dev-database.js"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",
@@ -31,5 +32,8 @@
     "pg": "^8.23.1",
     "tedious": "^20.4.3",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^19.0.0-beta.20"
   }
 }
