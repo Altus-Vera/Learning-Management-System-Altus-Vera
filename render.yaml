@@ -1,20 +1,18 @@
-# Render Blueprint for the Altus Vera LMS API (Node). The web app is deployed separately on Vercel and the
-# database is Neon PostgreSQL. Secrets marked "sync: false" are entered in the Render dashboard, never committed.
+# Render Blueprint: Altus Vera LMS API on Render's FREE plan (demo). Render → New → Blueprint → this repository.
+# The web app is on Vercel and forwards /api here (web/vercel.json), so the browser only ever sees the Vercel address.
+# Free plan: the service sleeps after 15 idle minutes (first visit then waits ~1 minute) and its disk is wiped on
+# every restart, so uploaded files are stored in the Neon database (FILE_STORAGE=database).
 services:
   - type: web
-    name: altusvera-lms-api
+    name: altusvera-lms-api       # gives https://altusvera-lms-api.onrender.com; if Render adds a suffix, update web/vercel.json
     runtime: node
+    plan: free
+    region: singapore             # closest Render region to Sri Lanka (pick Neon's Singapore region too)
     rootDir: server
-    plan: starter            # a paid plan is needed for the persistent disk below (uploaded files)
-    region: singapore
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
     startCommand: node src/index.js
     healthCheckPath: /api/health
-    autoDeploy: false
-    disk:
-      name: lms-uploads
-      mountPath: /var/data
-      sizeGB: 5
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
@@ -22,17 +20,22 @@ services:
         value: "22"
       - key: FORCE_HTTPS
         value: "true"
+      # Visitor → Vercel → Render: Vercel puts the visitor's address in X-Forwarded-For, Render adds Vercel's.
       - key: TRUST_PROXY
-        value: "1"
+        value: "2"
       - key: DB_CLIENT
         value: pg
-      - key: DATABASE_URL         # Neon connection string (direct, not "-pooler"), with sslmode=require
+      # Neon → Connect → "Connection pooling" OFF → copy the string (it ends with ?sslmode=require).
+      - key: DATABASE_URL
         sync: false
+      - key: DB_POOL_MAX
+        value: "5"
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRY_MINUTES
         value: "480"
-      - key: ALLOWED_ORIGINS      # the Vercel URL, e.g. https://altusvera-lms.vercel.app (no trailing slash)
+      # The Vercel address, e.g. https://altusvera-lms.vercel.app (no trailing slash).
+      - key: ALLOWED_ORIGINS
         sync: false
       - key: ADMIN_EMAIL
         value: admin@altusvera.lms
@@ -42,5 +45,9 @@ services:
         value: "true"
       - key: DEMO_PASSWORD
         sync: false
+      - key: FILE_STORAGE
+        value: database
+      - key: MAX_UPLOAD_MB
+        value: "10"
       - key: UPLOADS_DIR
-        value: /var/data/uploads
+        value: /tmp/lms-uploads

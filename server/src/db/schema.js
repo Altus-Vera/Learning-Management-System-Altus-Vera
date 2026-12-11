@@ -143,6 +143,14 @@ export const migrations = [
       await k.schema.createTable('revokedTokens', (t) => { t.string('jti', 64).primary(); ts(t, 'expiresAt'); t.index(['expiresAt']) })
     },
   },
+  {
+    name: '003_file_blobs',
+    async up(k) {
+      // Uploaded file content when FILE_STORAGE=database (hosts without a lasting disk).
+      const mysql = k.client.config.client === 'mysql2'
+      await k.schema.createTable('fileBlobs', (t) => { t.string('storedName', 100).primary(); if (mysql) t.specificType('data', 'longblob').notNullable(); else t.binary('data').notNullable() })
+    },
+  },
 ]
 
 export async function migrate(k) {

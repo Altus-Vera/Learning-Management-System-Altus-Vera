@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import { isAxiosError } from 'axios'
 import { Eye, EyeOff, Loader2, HelpCircle, Mail, Lock, AlertCircle, Moon, Sun, BookOpen, ClipboardCheck, CalendarDays, GraduationCap, CheckCircle2 } from 'lucide-react'
 import { useLogin } from '../hooks/useLogin'
+import { warmUpApi } from '../../../services/api'
 import { useAuthStore } from '../../../store/authStore'
 import { useThemeStore } from '../../../store/themeStore'
 import { Modal } from '../../../components/Modal'
@@ -31,6 +32,7 @@ export default function LoginPage() {
   const login = useLogin()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const { theme, toggleTheme } = useThemeStore()
+  useEffect(() => { warmUpApi() }, [])
   const reason = new URLSearchParams(window.location.search).get('reason') as EndReason | null
   const notice = reason && reason in END_MESSAGES ? END_MESSAGES[reason] : null
 
@@ -45,9 +47,11 @@ export default function LoginPage() {
   }
 
   const error = login.isError
-    ? isAxiosError(login.error) && !login.error.response
-      ? 'Unable to connect to the server. Please check your connection and try again.'
-      : 'Invalid login, please try again'
+    ? isAxiosError(login.error) && (!login.error.response || login.error.response.status >= 500)
+      ? 'The server is not answering yet. It may be starting up: please wait a minute and try again.'
+      : isAxiosError(login.error) && login.error.response?.status === 429
+        ? String(login.error.response.data?.error ?? 'Too many attempts. Please wait and try again.')
+        : 'Invalid login, please try again'
     : null
 
   return (

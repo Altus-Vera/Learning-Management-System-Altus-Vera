@@ -18,7 +18,31 @@ export function resolveStored(storedName) {
   return full.startsWith(config.uploadsDir + path.sep) ? full : null
 }
 
-export function deleteStored(storedName) {
+/** Moves an uploaded temp file into permanent storage (the uploads folder, or the database inside transaction q). */
+export async function saveStored(q, storedName, tempPath) {
+  if (config.fileStorage !== 'database') return // multer already wrote it to its final place in the uploads folder
+  const data = await fs.promises.readFile(tempPath)
+  await q('fileBlobs').insert({ storedName, data })
+  fs.rm(tempPath, { force: true }, () => {})
+}
+
+/** Streams a stored file to the response. Returns false when there is no content (for example demo sample files). */
+export async function sendStored(q, storedName, res) {
+  if (config.fileStorage === 'database') {
+    const row = storedName ? await q('fileBlobs').where({ storedName }).first('data') : null
+    if (!row) return false
+    res.end(Buffer.from(row.data))
+    return true
+  }
+  const p = resolveStored(storedName)
+  if (!p || !fs.existsSync(p)) return false
+  await new Promise((resolve, reject) => fs.createReadStream(p).on('error', reject).on('end', resolve).pipe(res))
+  return true
+}
+
+export async function deleteStored(q, storedName) {
+  if (!storedName) return
+  if (config.fileStorage === 'database') { await q('fileBlobs').where({ storedName }).del(); return }
   const p = resolveStored(storedName)
   if (p) fs.rm(p, { force: true }, () => {})
 }

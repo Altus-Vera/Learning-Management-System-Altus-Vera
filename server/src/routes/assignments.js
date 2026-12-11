@@ -8,7 +8,7 @@ import { db, insertId } from '../db/knex.js'
 import { badRequest, fmtGrade, forbidden, intParam, iso, notFound, now, parse, parseJson, text, toBool, toDate, toNum, userIdParam } from '../lib/core.js'
 import { audit, ensureCanAct, ensureEnrolledStudent, ensureTeaches, loadActivity, notify, requireTeacher, userName } from '../lib/access.js'
 import { handle } from '../lib/http.js'
-import { contentMatchesExtension, deleteStored, newStoredName, resolveStored, safeFileName } from '../lib/storage.js'
+import { contentMatchesExtension, deleteStored, newStoredName, safeFileName, saveStored, sendStored } from '../lib/storage.js'
 import rateLimit from 'express-rate-limit'
 
 export const assignmentsRouter = Router()
@@ -99,6 +99,7 @@ assignmentsRouter.post('/assignments/:id/files', uploadLimiter, (req, res, next)
         if (locked(sub, s)) throw badRequest(LOCKED_MSG)
         if (sub.files.length >= s.maxFiles) throw badRequest(`You can attach a maximum of ${s.maxFiles} file(s) to this submission.`)
         const uploadedAt = now()
+        await saveStored(q, file.filename, file.path)
         const id = await insertId(q, 'submissionFiles', { submissionId: sub.id, fileName: name, storedName: file.filename, size: file.size, uploadedAt })
         await q('submissions').where({ id: sub.id }).update({ status: sub.status === 'new' ? 'draft' : sub.status, modifiedAt: uploadedAt })
         return { id, name, size: file.size, uploadedAt: uploadedAt.toISOString(), downloadable: true }
@@ -119,7 +120,7 @@ assignmentsRouter.delete('/submission-files/:fileId', handle(async ({ q, user, p
   if (locked(sub, s)) throw badRequest(LOCKED_MSG)
   await q('submissionFiles').where({ id: file.id }).del()
   await q('submissions').where({ id: sub.id }).update({ modifiedAt: now() })
-  deleteStored(file.storedName)
+  await deleteStored(q, file.storedName)
 }))
 
 assignmentsRouter.get('/submission-files/:fileId', handle(async ({ q, user, params, res }) => {
@@ -131,12 +132,12 @@ assignmentsRouter.get('/submission-files/:fileId', handle(async ({ q, user, para
     const a = await loadActivity(q, sub.activityId)
     await ensureTeaches(q, user, a.courseId)
   }
-  const p = resolveStored(file.storedName)
-  if (!p || !fs.existsSync(p)) throw notFound('This sample file has no stored content.')
+  const exists = config.fileStorage === 'database' ? !!(await q('fileBlobs').where({ storedName: file.storedName }).first('storedName')) : !!file.storedName
+  if (!exists) throw notFound('This sample file has no stored content.')
   res.setHeader('Content-Type', 'application/octet-stream')
   res.setHeader('Content-Disposition', `attachment; filename="${file.fileName.replace(/[^\x20-\x7e]/g, '_').replace(/"/g, '')}"; filename*=UTF-8''${encodeURIComponent(file.fileName)}`)
   res.setHeader('Cache-Control', 'private, no-store')
-  await new Promise((resolve, reject) => fs.createReadStream(p).on('error', reject).on('end', resolve).pipe(res))
+  if (!(await sendStored(q, file.storedName, res))) throw notFound('This sample file has no stored content.')
 }))
 
 // ── Student: save / submit / remove ──
@@ -182,7 +183,7 @@ assignmentsRouter.delete('/assignments/:id/submission', handle(async ({ q, user,
   const files = await q('submissionFiles').where({ submissionId: sub.id })
   await q('submissionFiles').where({ submissionId: sub.id }).del()
   await q('submissions').where({ id: sub.id }).update({ status: 'new', onlineText: '', modifiedAt: now() })
-  for (const f of files) deleteStored(f.storedName)
+  for (const f of files) await deleteStored(q, f.storedName)
 }))
 
 // ── Lecturer: grading ──

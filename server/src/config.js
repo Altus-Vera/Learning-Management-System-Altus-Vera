@@ -73,6 +73,9 @@ export const config = {
   },
   uploadsDir: path.resolve(root, env.UPLOADS_DIR ?? 'data/uploads'),
   maxUploadMb: int(env.MAX_UPLOAD_MB, 100),
+  // "disk" (default) keeps uploads in UPLOADS_DIR. "database" keeps them in the database, for hosts whose disk is
+  // wiped on restart (Render free plan). Files are then held in memory while uploading, so keep MAX_UPLOAD_MB small.
+  fileStorage: (env.FILE_STORAGE ?? 'disk') === 'database' ? 'database' : 'disk',
   seedDemoData: (env.SEED_DEMO_DATA ?? 'true') === 'true',
   serveWeb: env.SERVE_WEB_DIST ? path.resolve(root, env.SERVE_WEB_DIST) : null,
   login: {
