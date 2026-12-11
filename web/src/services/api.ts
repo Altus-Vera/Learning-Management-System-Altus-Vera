@@ -1,8 +1,10 @@
 import axios from 'axios'
 import { useAuthStore } from '../store/authStore'
+import { endSession } from './session'
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? 'http://localhost:5000',
+  baseURL: import.meta.env.VITE_API_URL ?? '',
+  timeout: 120_000,
   headers: { 'Content-Type': 'application/json' },
 })
 
@@ -16,15 +18,14 @@ api.interceptors.response.use(
   (res) => res,
   (err) => {
     if (err.response?.status === 401 && !err.config?.url?.includes('/api/auth/')) {
-      useAuthStore.getState().logout()
-      window.location.href = '/login'
+      endSession(String(err.response?.data?.error ?? '').includes('signed out') ? 'revoked' : 'expired')
     }
     return Promise.reject(err)
   }
 )
 
-/** Signs out on the server too, so the token cannot be reused, then clears the local session. */
-export async function signOut() {
-  try { if (useAuthStore.getState().user) await api.post('/api/auth/logout') } catch { /* already invalid or offline: clear locally anyway */ }
-  useAuthStore.getState().logout()
+/** Signs out on the server too, so the token cannot be reused, then wipes this browser's copy of the user's data. */
+export async function signOut(reason?: 'idle') {
+  try { if (useAuthStore.getState().user) await api.post('/api/auth/logout', undefined, { timeout: 8_000 }) } catch { /* already invalid or offline: clear locally anyway */ }
+  endSession(reason)
 }

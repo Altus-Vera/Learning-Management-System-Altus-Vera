@@ -39,7 +39,8 @@ export async function seed(k) {
       await createUser(q, { first: 'Altus', last: 'Admin', email: ADMIN_EMAIL, role: 'Admin', password: pw })
       console.log(`[seed] created admin account ${ADMIN_EMAIL}`)
     }
-    if (config.seedDemoData && config.isProd) console.warn('[seed] WARNING: SEED_DEMO_DATA=true in production adds demo accounts with known passwords. Set it to false.')
+    if (config.seedDemoData && config.isProd && !process.env.DEMO_PASSWORD) throw new Error('SEED_DEMO_DATA=true in production needs DEMO_PASSWORD: the demo lecturer and student accounts must not use the published default passwords on a public server.')
+    if (config.seedDemoData && config.isProd && passwordProblem(process.env.DEMO_PASSWORD)) throw new Error(`DEMO_PASSWORD is not strong enough: ${passwordProblem(process.env.DEMO_PASSWORD)}`)
     if (config.seedDemoData && !(await q('courses').first('id'))) {
       console.log('[seed] adding demo data…')
       await seedDemo(q)
@@ -112,12 +113,12 @@ async function seedDemo(q) {
     { code: 'bm23', name: 'BSc (Hons) Business Management — 23.1', programme: 'Business Management', intake: '23.1', year: 3, semester: 2 },
   ])
   const lecturerIds = []
-  for (const [first, last, email] of LECTURERS) lecturerIds.push(await createUser(q, { first, last, email, role: 'Lecturer', password: 'Lecturer@123' }))
+  for (const [first, last, email] of LECTURERS) lecturerIds.push(await createUser(q, { first, last, email, role: 'Lecturer', password: process.env.DEMO_PASSWORD || 'Lecturer@123' }))
   const studentIds = []
   for (let i = 0; i < STUDENTS.length; i++) {
     const [first, last, user, batch] = STUDENTS[i]
     const indexNo = `${batch.slice(0, 2).toUpperCase()}/${batch === 'bm23' ? '23.1' : '22.2'}/${String(1040 + i).padStart(4, '0')}`
-    studentIds.push(await createUser(q, { first, last, email: `${user}@students.altusvera.lk`, role: 'Student', password: 'Student@123', indexNo, batch }))
+    studentIds.push(await createUser(q, { first, last, email: `${user}@students.altusvera.lk`, role: 'Student', password: process.env.DEMO_PASSWORD || 'Student@123', indexNo, batch }))
   }
   const core = studentIds.slice(0, 6)
   const me = core[0]

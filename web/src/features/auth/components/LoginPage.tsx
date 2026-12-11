@@ -7,6 +7,7 @@ import { useAuthStore } from '../../../store/authStore'
 import { useThemeStore } from '../../../store/themeStore'
 import { Modal } from '../../../components/Modal'
 import { BrandLogo } from '../../../components/BrandLogo'
+import { END_MESSAGES, type EndReason } from '../../../services/session'
 
 const REMEMBER_KEY = 'lms-remember-username'
 
@@ -30,6 +31,8 @@ export default function LoginPage() {
   const login = useLogin()
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const { theme, toggleTheme } = useThemeStore()
+  const reason = new URLSearchParams(window.location.search).get('reason') as EndReason | null
+  const notice = reason && reason in END_MESSAGES ? END_MESSAGES[reason] : null
 
   if (isAuthenticated()) return <Navigate to="/dashboard" replace />
 
@@ -89,6 +92,11 @@ export default function LoginPage() {
             <h2 className="text-3xl font-bold">Log in</h2>
             <p className="muted mt-1.5 mb-8">Sign in with your Altus Vera account to continue.</p>
 
+            {notice && !error && (
+              <div role="status" className="flex items-start gap-3 p-3.5 mb-5 rounded-xl text-sm font-medium" style={{ background: 'var(--color-primary-soft, #e8eefb)', color: 'var(--color-primary)' }}>
+                <AlertCircle size={18} className="shrink-0 mt-px" />{notice}
+              </div>
+            )}
             {error && (
               <div role="alert" className="flex items-start gap-3 p-3.5 mb-5 rounded-xl text-sm font-medium" style={{ background: 'var(--color-red-soft)', color: 'var(--color-red)' }}>
                 <AlertCircle size={18} className="shrink-0 mt-px" />{error}

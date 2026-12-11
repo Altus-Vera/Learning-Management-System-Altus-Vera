@@ -17,6 +17,24 @@ const jwtSecret = env.JWT_SECRET ?? ''
 if (jwtSecret.length < 32) fail('JWT_SECRET must be set and at least 32 characters long. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"')
 if (/change[-_ ]?me|secret|example/i.test(jwtSecret) && isProd) fail('JWT_SECRET looks like a placeholder. Use a random value in production.')
 
+// DATABASE_URL (as given by Neon, Render and others) fills in the DB_* settings: postgres://user:pass@host:port/db?sslmode=require
+if (env.DATABASE_URL) {
+  let u
+  try { u = new URL(env.DATABASE_URL) } catch { fail('DATABASE_URL is not a valid URL.') }
+  const proto = u.protocol.replace(':', '')
+  const map = { postgres: 'pg', postgresql: 'pg', mysql: 'mysql2', mssql: 'mssql', sqlserver: 'mssql' }
+  if (!map[proto]) fail(`DATABASE_URL uses an unsupported scheme "${proto}".`)
+  env.DB_CLIENT ??= map[proto]
+  env.DB_HOST = u.hostname
+  if (u.port) env.DB_PORT = u.port
+  env.DB_NAME = decodeURIComponent(u.pathname.replace(/^\//, '')) || env.DB_NAME
+  env.DB_USER = decodeURIComponent(u.username)
+  env.DB_PASSWORD = decodeURIComponent(u.password)
+  const sslmode = u.searchParams.get('sslmode')
+  if (sslmode && sslmode !== 'disable') env.DB_SSL ??= 'true'
+}
+if (isProd && env.DB_CLIENT === 'pg' && !['localhost', '127.0.0.1', '::1'].includes(env.DB_HOST ?? 'localhost') && env.DB_SSL !== 'true') fail('Production PostgreSQL on another host must use TLS. Set DB_SSL=true (or sslmode=require in DATABASE_URL).')
+
 const client = (env.DB_CLIENT ?? 'mssql').toLowerCase()
 if (!['mssql', 'pg', 'mysql2', 'better-sqlite3'].includes(client)) fail(`Unsupported DB_CLIENT "${client}". Use mssql, pg, mysql2 or better-sqlite3.`)
 

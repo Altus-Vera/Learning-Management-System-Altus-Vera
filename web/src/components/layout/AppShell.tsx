@@ -7,6 +7,8 @@ import { Topbar } from './Topbar'
 import { MessageDrawer } from '../../features/messages/MessageDrawer'
 import { useUiStore } from '../../store/uiStore'
 import { loadBootstrap, startPrefsSync, useSyncStore } from '../../services/sync'
+import { startSessionWatch } from '../../services/session'
+import { signOut } from '../../services/api'
 
 export function AppShell() {
   const user = useAuthStore((s) => s.user)
@@ -19,7 +21,9 @@ export function AppShell() {
     if (!user) return
     useSyncStore.setState({ ready: false, error: null })
     loadBootstrap().catch(() => undefined)
-    return startPrefsSync()
+    const stopPrefs = startPrefsSync()
+    const stopWatch = startSessionWatch(() => { void signOut('idle') })
+    return () => { stopPrefs(); stopWatch() }
   }, [user?.userId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!user) return <Navigate to="/login" replace />

@@ -157,7 +157,7 @@ export function Topbar({ onMobileMenu }: { onMobileMenu: () => void }) {
                 </button>
               )}
               <div className="my-1.5 border-t" style={{ borderColor: 'var(--color-border)' }} />
-              <button className="dropdown-item w-[calc(100%-12px)]" style={{ color: 'var(--color-red)' }} onClick={async () => { await signOut(); navigate('/login') }}>
+              <button className="dropdown-item w-[calc(100%-12px)]" style={{ color: 'var(--color-red)' }} onClick={() => signOut()}>
                 <LogOut size={16} /> Log out
               </button>
             </div>

@@ -1,0 +1,46 @@
+# Render Blueprint for the Altus Vera LMS API (Node). The web app is deployed separately on Vercel and the
+# database is Neon PostgreSQL. Secrets marked "sync: false" are entered in the Render dashboard, never committed.
+services:
+  - type: web
+    name: altusvera-lms-api
+    runtime: node
+    rootDir: server
+    plan: starter            # a paid plan is needed for the persistent disk below (uploaded files)
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: node src/index.js
+    healthCheckPath: /api/health
+    autoDeploy: false
+    disk:
+      name: lms-uploads
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: FORCE_HTTPS
+        value: "true"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DB_CLIENT
+        value: pg
+      - key: DATABASE_URL         # Neon connection string (direct, not "-pooler"), with sslmode=require
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRY_MINUTES
+        value: "480"
+      - key: ALLOWED_ORIGINS      # the Vercel URL, e.g. https://altusvera-lms.vercel.app (no trailing slash)
+        sync: false
+      - key: ADMIN_EMAIL
+        value: admin@altusvera.lms
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: UPLOADS_DIR
+        value: /var/data/uploads
