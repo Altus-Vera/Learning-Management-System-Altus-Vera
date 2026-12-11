@@ -67,7 +67,7 @@ GitHub, then the repository, then *Settings → Secrets and variables → Action
 
 - Log in as each role. Log out, then use the browser's Back button: you should land on the login page, with no data shown.
 - In Render's logs, failed logins are JSON lines with `"type":"security"`. The `ip` field should show the visitor's real
-  address. If every line shows the same address, adjust `TRUST_PROXY` (`2` is right for Vercel → Render).
+  address. `TRUST_PROXY=4` matches the measured chain (visitor → Vercel → Cloudflare → Render load balancer). The `fwd` field shows the raw chain if it ever needs re-checking. Requests sent straight to the Render address, bypassing Vercel, can fake the address used for per-network limits; the per-account lockout still applies to them.
 - Change the admin password from the app after the first login.
 
 ## Troubleshooting

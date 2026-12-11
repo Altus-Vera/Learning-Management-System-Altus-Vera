@@ -20,9 +20,11 @@ services:
         value: "22"
       - key: FORCE_HTTPS
         value: "true"
-      # Visitor → Vercel → Render: Vercel puts the visitor's address in X-Forwarded-For, Render adds Vercel's.
+      # Measured on the live service (2026-12-11): visitor → Vercel → Cloudflare → Render's load balancer → app.
+      # X-Forwarded-For arrives as "visitor, vercel, cloudflare, render-internal", so 4 hops are trusted. Vercel
+      # overwrites any X-Forwarded-For the visitor sends, so the visitor's address cannot be faked through the site.
       - key: TRUST_PROXY
-        value: "2"
+        value: "4"
       - key: DB_CLIENT
         value: pg
       # Neon → Connect → "Connection pooling" OFF → copy the string (it ends with ?sslmode=require).
